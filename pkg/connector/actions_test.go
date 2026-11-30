@@ -3,6 +3,8 @@ package connector
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -24,6 +26,7 @@ type transferMock struct {
 	transferStatus int               // when non-zero, PUT responds with this error status
 	transferCode   string
 	transferDelay  time.Duration // how long PUT waits before answering
+	dropAfterRead  bool          // close the connection after reading the whole PUT, without answering
 
 	// mu guards rec: the server goroutine writes it while the test reads it.
 	mu  sync.Mutex
@@ -63,6 +66,14 @@ func (m *transferMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			notify:    r.URL.Query().Get("notify"),
 		}
 		m.mu.Unlock()
+
+		if m.dropAfterRead {
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				_ = conn.Close()
+			}
+			return
+		}
 
 		if m.transferDelay > 0 {
 			select {
@@ -308,6 +319,56 @@ func TestTransferUserFiles_HeaderTimeoutIsInProgress(t *testing.T) {
 		t.Errorf("handler waited %v, want it to stop at the header timeout", elapsed)
 	}
 	assertInProgress(t, ret)
+}
+
+// timeoutError is a net.Error that reports a timeout, like a dial or TLS handshake
+// timeout.
+type timeoutError struct{}
+
+func (timeoutError) Error() string   { return "dial tcp: i/o timeout" }
+func (timeoutError) Timeout() bool   { return true }
+func (timeoutError) Temporary() bool { return true }
+
+// A timeout before the request was written (dial or TLS handshake) means Box never
+// got the request, so the action must fail rather than report in_progress.
+func TestTransferUserFiles_TimeoutBeforeRequestSentIsAnError(t *testing.T) {
+	m := &transferMock{users: map[string]string{"src": "active", "dst": "active"}}
+	dialTimeoutClient := &http.Client{Transport: &http.Transport{
+		DialContext: func(context.Context, string, string) (net.Conn, error) { return nil, timeoutError{} },
+	}}
+	o := newTransferTest(t, m, box.WithTransferHTTPClient(dialTimeoutClient))
+
+	ret, _, err := o.transferUserFilesActionHandler(context.Background(), transferArgs(t, map[string]interface{}{
+		fieldUserID:     "src",
+		argTargetUserID: "dst",
+	}))
+	if err == nil {
+		t.Fatalf("expected an error, got result %v", ret)
+	}
+	if errors.Is(err, box.ErrTransferNoAnswer) {
+		t.Errorf("error wraps ErrTransferNoAnswer although the request was never sent: %v", err)
+	}
+	if calls := m.recorded().calls; calls != 0 {
+		t.Errorf("transfer calls = %d, want 0", calls)
+	}
+}
+
+// A connection that drops after Box read the request is deliberately an error, not
+// in_progress: the connector cannot tell whether the transfer started.
+func TestTransferUserFiles_ConnectionDroppedAfterSendIsAnError(t *testing.T) {
+	m := &transferMock{users: map[string]string{"src": "active", "dst": "active"}, dropAfterRead: true}
+	o := newTransferTest(t, m)
+
+	ret, _, err := o.transferUserFilesActionHandler(context.Background(), transferArgs(t, map[string]interface{}{
+		fieldUserID:     "src",
+		argTargetUserID: "dst",
+	}))
+	if err == nil {
+		t.Fatalf("expected an error, got result %v", ret)
+	}
+	if calls := m.recorded().calls; calls != 1 {
+		t.Errorf("transfer calls = %d, want 1", calls)
+	}
 }
 
 func TestTransferUserFiles_GatewayTimeoutIsInProgress(t *testing.T) {

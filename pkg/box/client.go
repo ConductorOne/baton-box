@@ -17,6 +17,7 @@ import (
 
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
 	"github.com/conductorone/baton-sdk/pkg/annotations"
+	"github.com/conductorone/baton-sdk/pkg/sdk"
 	"github.com/conductorone/baton-sdk/pkg/uhttp"
 	"github.com/grpc-ecosystem/go-grpc-middleware/logging/zap/ctxzap"
 )
@@ -32,8 +33,10 @@ type Client struct {
 
 // ErrTransferNoAnswer reports that Box received the whole transfer request but no
 // answer from Box arrived before the client stopped waiting: the wait timed out, or
-// Box's gateway gave up with a 504. Box keeps a transfer running once it has the
-// request, so the caller can report it as still in progress.
+// Box's gateway gave up with a 504. Box documents that a transfer keeps running after
+// a gateway timeout; that it also keeps running when we stop waiting and close the
+// connection is assumed, not documented. Either way the caller reports the transfer
+// as still in progress.
 var ErrTransferNoAnswer = errors.New("box received the transfer request but did not answer in time")
 
 const (
@@ -99,7 +102,9 @@ func NewClient(httpClient *http.Client, token string, baseURL string, opts ...Cl
 // has no header timeout, so the caller's context alone bounds the wait. It keeps the
 // proxy and HTTP/2 keepalive settings of the uhttp transport, and opens a new
 // connection per request so a connection left idle across a Lambda freeze is never
-// reused.
+// reused. It sends the same baton-sdk User-Agent as uhttp, but unlike the uhttp
+// transport it does not retry a request that was never sent (a dial or proxy-connect
+// failure) and does not log requests.
 func NewTransferHTTPClient() *http.Client {
 	t := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
@@ -115,7 +120,21 @@ func NewTransferHTTPClient() *http.Client {
 			PingTimeout:     15 * time.Second,
 		},
 	}
-	return &http.Client{Transport: t}
+	return &http.Client{Transport: &userAgentTransport{next: t, userAgent: "baton-sdk/" + sdk.Version}}
+}
+
+// userAgentTransport sets the User-Agent on requests that do not already have one.
+type userAgentTransport struct {
+	next      http.RoundTripper
+	userAgent string
+}
+
+func (t *userAgentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Header.Get("User-Agent") == "" {
+		req = req.Clone(req.Context())
+		req.Header.Set("User-Agent", t.userAgent)
+	}
+	return t.next.RoundTrip(req)
 }
 
 // RequestAccessToken creates bearer token needed to use the Box API.
@@ -386,7 +405,10 @@ func (c *Client) DeleteUser(ctx context.Context, userID string, force bool) erro
 //
 // When Box has received the whole request but the wait ends first (the context
 // deadline, a response-header timeout, or a 504 from Box's gateway), the error wraps
-// ErrTransferNoAnswer.
+// ErrTransferNoAnswer. A connection that closes or resets after the request was sent
+// is deliberately a plain error: it may come from a proxy that never forwarded the
+// request, and reporting a transfer that never started as in progress invites a
+// deprovision that deletes the content.
 func (c *Client) TransferOwnedItems(ctx context.Context, sourceUserID, destUserID string, notify bool) (*Folder, error) {
 	folderURL, err := url.JoinPath(c.baseURL, pathUsers, url.PathEscape(sourceUserID), pathRootFolder)
 	if err != nil {

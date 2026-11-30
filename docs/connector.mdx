@@ -38,7 +38,9 @@ Connector actions are custom capabilities that extend C1 automations with app-sp
 - `status: completed`: Box finished the transfer. `folder_id` and `folder_name` identify the new folder in the target user's account.
 - `status: in_progress`: Box is still moving content. The transfer continues in Box, and Box emails the enterprise admins when it completes. `folder_id` is empty, and `folder_name` is the name Box gives the folder.
 
-A Box error, such as a transfer blocked by an information barrier (`forbidden_by_policy`), fails the action.
+Do not run `transfer_user_files` again for the same source user while a transfer is `in_progress`. Box doesn't document what a second transfer does while the first is still running.
+
+A Box error, such as a transfer blocked by an information barrier (`forbidden_by_policy`), fails the action. So does a connection that drops after the request was sent, because the connector can't tell whether Box received it. Check the target user's account for the `folder_name` folder before you retry.
 
 <Warning>
 Unless **Keep users who still own content** is on, deprovisioning a Box account also deletes the files and folders the user still owns. Do not deprovision the source user while a transfer is `in_progress`, or content that has not moved yet is lost. In an offboarding automation, branch on `status` and add a wait before deprovisioning when it is `in_progress`.

@@ -2,6 +2,7 @@ package connector
 
 import (
 	"context"
+	"errors"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -110,6 +111,10 @@ func TestDelete_RefusedWithoutForce(t *testing.T) {
 		_, err := o.Delete(context.Background(), userID("u1"), nil)
 		if got := status.Code(err); got != codes.FailedPrecondition {
 			t.Errorf("status %d: code = %v, want FailedPrecondition (err: %v)", respStatus, got, err)
+		}
+		var apiErr *box.APIError
+		if !errors.As(err, &apiErr) || apiErr.Code != "refused" {
+			t.Errorf("status %d: Box's error is not reachable through errors.As (err: %v)", respStatus, err)
 		}
 	}
 }

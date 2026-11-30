@@ -11,6 +11,7 @@ import (
 	"github.com/conductorone/baton-box/pkg/box"
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
 	"github.com/conductorone/baton-sdk/pkg/annotations"
+	"github.com/conductorone/baton-sdk/pkg/uhttp"
 	"github.com/conductorone/baton-sdk/pkg/connectorbuilder"
 	rs "github.com/conductorone/baton-sdk/pkg/types/resource"
 	"google.golang.org/grpc/codes"
@@ -209,9 +210,9 @@ func (o *userResourceType) Delete(ctx context.Context, resourceID *v2.ResourceId
 		// Box documents a 403 "forbidden" ("transfer user content first") for a user
 		// whose content is under a retention policy or legal hold, even with force=true.
 		if apiErr.Status == http.StatusForbidden && apiErr.Code == "forbidden" {
-			return nil, status.Errorf(codes.FailedPrecondition,
-				"baton-box: Box refused to delete user %s; their content may be under a retention policy "+
-					"or legal hold. Transfer their content first: %v", userID, err)
+			return nil, uhttp.WrapErrors(codes.FailedPrecondition,
+				fmt.Sprintf("baton-box: Box refused to delete user %s; their content may be under a retention policy "+
+					"or legal hold. Transfer their content first", userID), err)
 		}
 		// With force off, Box refuses to delete a user who still owns content, but its
 		// docs give no status or code for that. We treat a 400, 409 or 412 carrying a Box
@@ -220,10 +221,10 @@ func (o *userResourceType) Delete(ctx context.Context, resourceID *v2.ResourceId
 		// 403 and 429, keeps the gRPC code doWrite derived from the HTTP status, so it is
 		// reported and retried correctly.
 		if !o.forceDelete && apiErr.Code != "" && isDeleteRefusedStatus(apiErr.Status) {
-			return nil, status.Errorf(codes.FailedPrecondition,
-				"baton-box: Box refused to delete user %s, who may still own files or folders "+
+			return nil, uhttp.WrapErrors(codes.FailedPrecondition,
+				fmt.Sprintf("baton-box: Box refused to delete user %s, who may still own files or folders "+
 					"(disable-force-delete is on, so their content is not deleted with them). "+
-					"Transfer their content first, or wait for a running transfer to finish: %v", userID, err)
+					"Transfer their content first, or wait for a running transfer to finish", userID), err)
 		}
 	}
 	return nil, fmt.Errorf("baton-box: failed to delete user %s: %w", userID, err)
