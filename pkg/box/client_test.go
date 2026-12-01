@@ -53,3 +53,26 @@ func TestNewTransferHTTPClient_SetsUserAgent(t *testing.T) {
 		t.Errorf("User-Agent = %q, want a baton-sdk/ prefix", gotUA)
 	}
 }
+
+// GetUser must bypass uhttp's GET cache, so an action sees a status that an earlier
+// action in the same process just changed.
+func TestGetUser_SkipsCache(t *testing.T) {
+	var gotCacheControl string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotCacheControl = r.Header.Get("Cache-Control")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"1","type":"user","status":"active"}`))
+	}))
+	defer srv.Close()
+
+	c, err := NewClient(srv.Client(), "test-token", srv.URL)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	if _, err := c.GetUser(context.Background(), "1"); err != nil {
+		t.Fatalf("GetUser: %v", err)
+	}
+	if gotCacheControl != "no-cache" {
+		t.Errorf("Cache-Control = %q, want no-cache", gotCacheControl)
+	}
+}

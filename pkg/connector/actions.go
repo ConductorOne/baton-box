@@ -129,7 +129,7 @@ var transferUserFilesActionSchema = &v2.BatonActionSchema{
 	Description: "Moves all files and folders a Box user owns into a new folder in another user's account. " +
 		"Returns status completed when Box finishes within 2.5 minutes, or in_progress when the transfer is still running in Box. " +
 		"Do not deprovision the source user while the status is in_progress: unless Keep users who still own content is on, that deletes the content that has not moved yet. " +
-		"Do not run the transfer again for the same user while it is in_progress.",
+		"Box does not document what a second transfer for the same user does while one is in_progress.",
 	Arguments: []*config.Field{
 		{
 			Name:        fieldUserID,
@@ -282,6 +282,13 @@ func (o *userResourceType) transferUserFilesActionHandler(ctx context.Context, a
 	sourceID, targetID = strings.TrimSpace(sourceID), strings.TrimSpace(targetID)
 	if sourceID == "" || targetID == "" {
 		return nil, nil, status.Errorf(codes.InvalidArgument, "baton-box: %s and %s must not be empty", fieldUserID, argTargetUserID)
+	}
+	// url.PathEscape keeps "." and "..", and url.JoinPath then resolves them, which
+	// would send the requests to a different endpoint.
+	for _, id := range []string{sourceID, targetID} {
+		if id == "." || id == ".." {
+			return nil, nil, status.Errorf(codes.InvalidArgument, "baton-box: %q is not a Box user ID", id)
+		}
 	}
 	if sourceID == targetID {
 		return nil, nil, status.Errorf(codes.InvalidArgument, "baton-box: %s and %s must be different users", fieldUserID, argTargetUserID)

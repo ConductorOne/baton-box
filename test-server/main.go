@@ -497,6 +497,7 @@ func (s *server) transferOwnedFolder(w http.ResponseWriter, r *http.Request, sou
 	}
 
 	source.OwnsContent = false
+	target.OwnsContent = true
 	s.nextFolderSeq++
 	folderID := fmt.Sprintf("f-%03d", s.nextFolderSeq)
 	log.Printf("transferred owned items of user %s to user %s (folder %s)", source.ID, target.ID, folderID)

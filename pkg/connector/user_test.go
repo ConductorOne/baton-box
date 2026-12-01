@@ -2,8 +2,8 @@ package connector
 
 import (
 	"context"
-	"errors"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -18,6 +18,12 @@ import (
 // status and Box error code (204 means success) and records the force query param.
 // An empty respCode answers with a plain-text body instead of Box's JSON error.
 func newDeleteTest(t *testing.T, forceDelete bool, respStatus int, respCode string) (*userResourceType, *string) {
+	t.Helper()
+	return newDeleteTestWithMessage(t, forceDelete, respStatus, respCode, "refused")
+}
+
+// newDeleteTestWithMessage is newDeleteTest with the message of Box's JSON error.
+func newDeleteTestWithMessage(t *testing.T, forceDelete bool, respStatus int, respCode, respMessage string) (*userResourceType, *string) {
 	t.Helper()
 	var gotForce string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -38,7 +44,7 @@ func newDeleteTest(t *testing.T, forceDelete bool, respStatus int, respCode stri
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(respStatus)
-		_ = json.NewEncoder(w).Encode(map[string]string{"code": respCode, "message": "refused"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"code": respCode, "message": respMessage})
 	}))
 	t.Cleanup(srv.Close)
 
@@ -85,12 +91,27 @@ func TestDelete_NotFoundIsSuccess(t *testing.T) {
 	}
 }
 
+// retentionMessage is the message Box documents for its retention-policy 403.
+const retentionMessage = "User cannot be deleted due to retention policies. Please transfer user content first"
+
 func TestDelete_RetentionPolicyRefusal(t *testing.T) {
 	for _, forceDelete := range []bool{true, false} {
-		o, _ := newDeleteTest(t, forceDelete, http.StatusForbidden, "forbidden")
+		o, _ := newDeleteTestWithMessage(t, forceDelete, http.StatusForbidden, "forbidden", retentionMessage)
 		_, err := o.Delete(context.Background(), userID("u1"), nil)
 		if got := status.Code(err); got != codes.FailedPrecondition {
 			t.Errorf("forceDelete=%v: code = %v, want FailedPrecondition (err: %v)", forceDelete, got, err)
+		}
+	}
+}
+
+// "forbidden" is Box's generic 403 code, so a 403 without the retention message is
+// still a permission error.
+func TestDelete_ForbiddenWithoutRetentionMessage(t *testing.T) {
+	for _, forceDelete := range []bool{true, false} {
+		o, _ := newDeleteTestWithMessage(t, forceDelete, http.StatusForbidden, "forbidden", "Access denied")
+		_, err := o.Delete(context.Background(), userID("u1"), nil)
+		if got := status.Code(err); got != codes.PermissionDenied {
+			t.Errorf("forceDelete=%v: code = %v, want PermissionDenied (err: %v)", forceDelete, got, err)
 		}
 	}
 }

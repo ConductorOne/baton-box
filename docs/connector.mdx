@@ -36,9 +36,9 @@ Connector actions are custom capabilities that extend C1 automations with app-sp
 `transfer_user_files` waits up to 2.5 minutes for Box to finish and returns one of two statuses:
 
 - `status: completed`: Box finished the transfer. `folder_id` and `folder_name` identify the new folder in the target user's account.
-- `status: in_progress`: Box is still moving content. The transfer continues in Box, and Box emails the enterprise admins when it completes. `folder_id` is empty, and `folder_name` is the name Box gives the folder.
+- `status: in_progress`: Box hasn't answered within the wait. Box documents that a transfer keeps running when its own gateway times out, and the connector expects the same when it stops waiting. Box emails the enterprise admins when the transfer completes. `folder_id` is empty, and `folder_name` is the name Box gives the folder.
 
-Do not run `transfer_user_files` again for the same source user while a transfer is `in_progress`. Box doesn't document what a second transfer does while the first is still running.
+Box doesn't document what happens if `transfer_user_files` runs again for the same source user while a transfer is still `in_progress`.
 
 A Box error, such as a transfer blocked by an information barrier (`forbidden_by_policy`), fails the action. So does a connection that drops after the request was sent, because the connector can't tell whether Box received it. Check the target user's account for the `folder_name` folder before you retry.
 

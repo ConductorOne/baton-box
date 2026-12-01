@@ -2,18 +2,17 @@ package connector
 
 import (
 	"context"
-	"fmt"
-	"strings"
-
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/conductorone/baton-box/pkg/box"
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
 	"github.com/conductorone/baton-sdk/pkg/annotations"
-	"github.com/conductorone/baton-sdk/pkg/uhttp"
 	"github.com/conductorone/baton-sdk/pkg/connectorbuilder"
 	rs "github.com/conductorone/baton-sdk/pkg/types/resource"
+	"github.com/conductorone/baton-sdk/pkg/uhttp"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -207,9 +206,11 @@ func (o *userResourceType) Delete(ctx context.Context, resourceID *v2.ResourceId
 
 	var apiErr *box.APIError
 	if errors.As(err, &apiErr) {
-		// Box documents a 403 "forbidden" ("transfer user content first") for a user
-		// whose content is under a retention policy or legal hold, even with force=true.
-		if apiErr.Status == http.StatusForbidden && apiErr.Code == "forbidden" {
+		// Box documents a 403 for a user whose content is under a retention policy or
+		// legal hold, even with force=true. Its code, "forbidden", is Box's generic 403
+		// code, so the message ("User cannot be deleted due to retention policies...")
+		// identifies the case.
+		if apiErr.Status == http.StatusForbidden && strings.Contains(strings.ToLower(apiErr.Message), "retention polic") {
 			return nil, uhttp.WrapErrors(codes.FailedPrecondition,
 				fmt.Sprintf("baton-box: Box refused to delete user %s; their content may be under a retention policy "+
 					"or legal hold. Transfer their content first", userID), err)
@@ -218,8 +219,8 @@ func (o *userResourceType) Delete(ctx context.Context, resourceID *v2.ResourceId
 		// docs give no status or code for that. We treat a 400, 409 or 412 carrying a Box
 		// error code as that refusal; this has not been confirmed against a live tenant,
 		// so the original error stays in the message. Every other error, including 401,
-		// 403 and 429, keeps the gRPC code doWrite derived from the HTTP status, so it is
-		// reported and retried correctly.
+		// other 403s and 429, keeps the gRPC code doWrite derived from the HTTP status,
+		// so it is reported and retried correctly.
 		if !o.forceDelete && apiErr.Code != "" && isDeleteRefusedStatus(apiErr.Status) {
 			return nil, uhttp.WrapErrors(codes.FailedPrecondition,
 				fmt.Sprintf("baton-box: Box refused to delete user %s, who may still own files or folders "+

@@ -270,7 +270,9 @@ func (c *Client) GetCurrentUserWithEnterprise(ctx context.Context) (User, error)
 	return res, nil
 }
 
-// GetUser fetches a single Box user by ID.
+// GetUser fetches a single Box user by ID. It skips uhttp's GET cache: actions use it
+// to check a user's current status, which an earlier action in the same process may
+// have just changed.
 func (c *Client) GetUser(ctx context.Context, userID string) (*User, error) {
 	userURL, err := url.JoinPath(c.baseURL, pathUsers, url.PathEscape(userID))
 	if err != nil {
@@ -279,7 +281,7 @@ func (c *Client) GetUser(ctx context.Context, userID string) (*User, error) {
 	q := url.Values{}
 	q.Set("fields", "id,role,name,login,status")
 	var res User
-	if _, err := c.doRequest(ctx, userURL, &res, q); err != nil {
+	if _, err := c.doRequest(ctx, userURL, &res, q, uhttp.WithNoCache()); err != nil {
 		return nil, fmt.Errorf("failed to get user %s: %w", userID, err)
 	}
 	return &res, nil
@@ -459,8 +461,8 @@ func (c *Client) ActivateUser(ctx context.Context, userID string) error {
 
 // doRequest performs a GET request using uhttp, captures rate-limit annotations, and
 // decodes the JSON response into res. Returns annotations even when an error occurs so
-// callers can still apply rate-limit backpressure.
-func (c *Client) doRequest(ctx context.Context, rawURL string, res interface{}, params url.Values) (annotations.Annotations, error) {
+// callers can still apply rate-limit backpressure. opts are added to the request.
+func (c *Client) doRequest(ctx context.Context, rawURL string, res interface{}, params url.Values, opts ...uhttp.RequestOption) (annotations.Annotations, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, fmt.Errorf("parsing url: %w", err)
@@ -469,10 +471,11 @@ func (c *Client) doRequest(ctx context.Context, rawURL string, res interface{}, 
 		u.RawQuery = params.Encode()
 	}
 
-	req, err := c.httpClient.NewRequest(ctx, http.MethodGet, u,
+	reqOpts := append([]uhttp.RequestOption{
 		uhttp.WithBearerToken(c.token),
 		uhttp.WithAcceptJSONHeader(),
-	)
+	}, opts...)
+	req, err := c.httpClient.NewRequest(ctx, http.MethodGet, u, reqOpts...)
 	if err != nil {
 		return nil, err
 	}

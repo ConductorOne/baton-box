@@ -232,6 +232,34 @@ func TestTransferUserFiles_InvalidInput(t *testing.T) {
 	}
 }
 
+// "." and ".." survive url.PathEscape and url.JoinPath resolves them, so they would
+// reach other endpoints (GET /2.0/users lists users). They are rejected before any
+// request is sent.
+func TestTransferUserFiles_DotSegmentIDs(t *testing.T) {
+	for _, args := range []map[string]interface{}{
+		{fieldUserID: ".", argTargetUserID: "dst"},
+		{fieldUserID: "src", argTargetUserID: ".."},
+	} {
+		var requests int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests++
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		client, err := box.NewClient(srv.Client(), "test-token", srv.URL)
+		if err != nil {
+			t.Fatalf("NewClient: %v", err)
+		}
+		_, _, err = userBuilder(client, true).transferUserFilesActionHandler(context.Background(), transferArgs(t, args))
+		srv.Close()
+		if got := status.Code(err); got != codes.InvalidArgument {
+			t.Errorf("%v: code = %v, want InvalidArgument (err: %v)", args, got, err)
+		}
+		if requests != 0 {
+			t.Errorf("%v: sent %d requests, want 0", args, requests)
+		}
+	}
+}
+
 func TestTransferUserFiles_APIError(t *testing.T) {
 	tests := []struct {
 		name       string
