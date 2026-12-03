@@ -215,6 +215,14 @@ func (o *userResourceType) Delete(ctx context.Context, resourceID *v2.ResourceId
 				fmt.Sprintf("baton-box: Box refused to delete user %s; their content may be under a retention policy "+
 					"or legal hold. Transfer their content first", userID), err)
 		}
+		// While another operation, such as a file transfer, holds the user, Box answers
+		// 409 "User is locked for another operation" whatever force is. Its code,
+		// "conflict", is generic, so the message identifies the case.
+		if apiErr.Status == http.StatusConflict && strings.Contains(strings.ToLower(apiErr.Message), "locked") {
+			return nil, uhttp.WrapErrors(codes.FailedPrecondition,
+				fmt.Sprintf("baton-box: Box refused to delete user %s because another operation, such as a running "+
+					"file transfer, has locked the user. Wait for it to finish, then retry", userID), err)
+		}
 		// With force off, Box refuses to delete a user who still owns content, but its
 		// docs give no status or code for that. We treat a 400, 409 or 412 carrying a Box
 		// error code as that refusal; this has not been confirmed against a live tenant,

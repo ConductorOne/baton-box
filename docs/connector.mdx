@@ -29,18 +29,18 @@ Connector actions are custom capabilities that extend C1 automations with app-sp
 | update_profile | `user_id` (string, required)<br/>`name` (string, optional)<br/>`login` (string, optional) | Updates a user's name and/or login (email address). At least one of `name` or `login` is required. |
 | disable_user | `user_id` (string, required) | Sets a user's status to inactive. Reversible with `enable_user`. |
 | enable_user | `user_id` (string, required) | Sets a user's status back to active. Fails for users who are still pending email confirmation. |
-| transfer_user_files | `user_id` (string, required)<br/>`target_user_id` (string, required)<br/>`notify` (boolean, optional) | Moves all files and folders the source user owns into a new folder in the target user's account, named `{User}'s Files and Folders` after the source user. The target user must exist, be active, and differ from the source user. `notify` controls whether Box sends email notifications about the transfer and defaults to `false`. Returns `status`, `folder_id`, and `folder_name`. |
+| transfer_user_files | `user_id` (string, required)<br/>`target_user_id` (string, required)<br/>`notify` (boolean, optional) | Moves all files and folders the source user owns into a new folder in the target user's account. Box names the folder after the source user (for example `{login} - {name}'s Files and Folders`) and adds a suffix such as ` (1)` when that name is taken. The target user must exist, be active, and differ from the source user. `notify` controls whether Box sends email notifications about the transfer and defaults to `false`. Returns `status`, `folder_id`, and `folder_name`. |
 
 #### Transfer status
 
 `transfer_user_files` waits up to 2.5 minutes for Box to finish and returns one of two statuses:
 
 - `status: completed`: Box finished the transfer. `folder_id` and `folder_name` identify the new folder in the target user's account.
-- `status: in_progress`: Box hasn't answered within the wait. Box documents that a transfer keeps running when its own gateway times out, and the connector expects the same when it stops waiting. Box emails the enterprise admins when the transfer completes. `folder_id` is empty, and `folder_name` is the name Box gives the folder.
+- `status: in_progress`: Box hasn't answered within the wait. Box documents that a transfer keeps running when its own gateway times out, and the connector expects the same when it stops waiting. Box emails the enterprise admins when the transfer completes. `folder_id` and `folder_name` are empty, because the connector can't know the folder's final name until Box creates it.
 
 Box doesn't document what happens if `transfer_user_files` runs again for the same source user while a transfer is still `in_progress`.
 
-A Box error, such as a transfer blocked by an information barrier (`forbidden_by_policy`), fails the action. So does a connection that drops after the request was sent, because the connector can't tell whether Box received it. Check the target user's account for the `folder_name` folder before you retry.
+A Box error, such as a transfer blocked by an information barrier (`forbidden_by_policy`), fails the action. So does a connection that drops after the request was sent, because the connector can't tell whether Box received it. Check the target user's account for a new folder named after the source user before you retry.
 
 <Warning>
 Unless **Keep users who still own content** is on, deprovisioning a Box account also deletes the files and folders the user still owns. Do not deprovision the source user while a transfer is `in_progress`, or content that has not moved yet is lost. In an offboarding automation, branch on `status` and add a wait before deprovisioning when it is `in_progress`.

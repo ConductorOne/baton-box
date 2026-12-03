@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/conductorone/baton-box/pkg/box"
@@ -100,6 +101,21 @@ func TestDelete_RetentionPolicyRefusal(t *testing.T) {
 		_, err := o.Delete(context.Background(), userID("u1"), nil)
 		if got := status.Code(err); got != codes.FailedPrecondition {
 			t.Errorf("forceDelete=%v: code = %v, want FailedPrecondition (err: %v)", forceDelete, got, err)
+		}
+	}
+}
+
+// Box locks a user while a file transfer runs, and refuses the delete with a 409
+// whatever force is.
+func TestDelete_UserLockedByAnotherOperation(t *testing.T) {
+	for _, forceDelete := range []bool{true, false} {
+		o, _ := newDeleteTestWithMessage(t, forceDelete, http.StatusConflict, "conflict", "User is locked for another operation")
+		_, err := o.Delete(context.Background(), userID("u1"), nil)
+		if got := status.Code(err); got != codes.FailedPrecondition {
+			t.Errorf("forceDelete=%v: code = %v, want FailedPrecondition (err: %v)", forceDelete, got, err)
+		}
+		if err == nil || !strings.Contains(err.Error(), "locked") {
+			t.Errorf("forceDelete=%v: error does not explain the lock: %v", forceDelete, err)
 		}
 	}
 }

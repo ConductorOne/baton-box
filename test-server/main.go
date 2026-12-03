@@ -464,7 +464,7 @@ func (s *server) listMemberships(w http.ResponseWriter, r *http.Request, groupID
 }
 
 // transferOwnedFolder mimics PUT /2.0/users/{id}/folders/0: it creates a folder named
-// "{source name}'s Files and Folders" owned by the target user and returns it.
+// "{source login} - {source name}'s Files and Folders" owned by the target user and returns it.
 // Content is not modelled, so the transfer always completes immediately.
 func (s *server) transferOwnedFolder(w http.ResponseWriter, r *http.Request, sourceID string) {
 	if r.Method != http.MethodPut {
@@ -504,7 +504,7 @@ func (s *server) transferOwnedFolder(w http.ResponseWriter, r *http.Request, sou
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"id":    folderID,
 		keyType: "folder",
-		keyName: source.Name + "'s Files and Folders",
+		keyName: source.Login + " - " + source.Name + "'s Files and Folders",
 		"owned_by": map[string]interface{}{
 			"id":    target.ID,
 			keyType: roleUser,

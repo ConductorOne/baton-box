@@ -170,7 +170,7 @@ var transferUserFilesActionSchema = &v2.BatonActionSchema{
 		{
 			Name:        retFolderNameKey,
 			DisplayName: "Folder Name",
-			Description: "Name of the folder in the target user's account that holds the transferred content",
+			Description: "Name of the folder Box created in the target user's account. Empty while the transfer is in progress.",
 			Field:       &config.Field_StringField{},
 		},
 	},
@@ -298,8 +298,7 @@ func (o *userResourceType) transferUserFilesActionHandler(ctx context.Context, a
 		return nil, nil, err
 	}
 
-	source, err := o.getUserArg(ctx, sourceID, "source")
-	if err != nil {
+	if _, err := o.getUserArg(ctx, sourceID, "source"); err != nil {
 		return nil, nil, err
 	}
 	target, err := o.getUserArg(ctx, targetID, "target")
@@ -325,16 +324,12 @@ func (o *userResourceType) transferUserFilesActionHandler(ctx context.Context, a
 				zap.Duration("wait_window", transferWaitTimeout),
 				zap.Error(err),
 			)
-			return transferResult(transferStatusInProgress, "", expectedTransferFolderName(source.Name)), nil, nil
+			return transferResult(transferStatusInProgress, "", ""), nil, nil
 		}
 		return nil, nil, fmt.Errorf("baton-box: failed to transfer files from user %s to user %s: %w", sourceID, targetID, err)
 	}
 
-	folderName := folder.Name
-	if folderName == "" {
-		folderName = expectedTransferFolderName(source.Name)
-	}
-	return transferResult(transferStatusCompleted, folder.ID, folderName), nil, nil
+	return transferResult(transferStatusCompleted, folder.ID, folder.Name), nil, nil
 }
 
 // getUserArg fetches the user an action argument names. role ("source" or "target")
@@ -348,13 +343,6 @@ func (o *userResourceType) getUserArg(ctx context.Context, userID, role string) 
 		return nil, fmt.Errorf("baton-box: failed to get %s user %s: %w", role, userID, err)
 	}
 	return u, nil
-}
-
-// expectedTransferFolderName returns the name Box gives the folder it creates in the
-// target user's account: "{User}'s Files and Folders", where {User} is the source
-// user's name.
-func expectedTransferFolderName(sourceUserName string) string {
-	return sourceUserName + "'s Files and Folders"
 }
 
 func transferResult(transferStatus, folderID, folderName string) *structpb.Struct {

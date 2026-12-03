@@ -138,8 +138,8 @@ func assertInProgress(t *testing.T, ret *structpb.Struct) {
 	if got := ret.Fields[retFolderIDKey].GetStringValue(); got != "" {
 		t.Errorf("folder_id = %q, want empty while in progress", got)
 	}
-	if got := ret.Fields[retFolderNameKey].GetStringValue(); got != "Name src's Files and Folders" {
-		t.Errorf("folder_name = %q, want the name Box will give the folder", got)
+	if got := ret.Fields[retFolderNameKey].GetStringValue(); got != "" {
+		t.Errorf("folder_name = %q, want empty while in progress", got)
 	}
 }
 
