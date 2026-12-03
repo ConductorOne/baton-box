@@ -401,7 +401,8 @@ func (c *Client) DeleteUser(ctx context.Context, userID string, force bool) erro
 
 // TransferOwnedItems moves every item owned by sourceUserID into a new folder in
 // destUserID's account via PUT /2.0/users/{id}/folders/0, and returns that folder.
-// Box names it "{User}'s Files and Folders". Box holds the request open while it moves
+// Box names it "{login} - {name}'s Files and Folders" after the source user, with a
+// suffix such as " (1)" when that name is taken. Box holds the request open while it moves
 // content; only a transfer that runs past 10 minutes keeps going after Box answers, and
 // Box offers no endpoint to check completion.
 //
