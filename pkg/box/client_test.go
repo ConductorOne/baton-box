@@ -2,10 +2,14 @@ package box
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // The transfer request must not inherit uhttp's 60s response-header timeout: Box
@@ -74,5 +78,48 @@ func TestGetUser_SkipsCache(t *testing.T) {
 	}
 	if gotCacheControl != "no-cache" {
 		t.Errorf("Cache-Control = %q, want no-cache", gotCacheControl)
+	}
+}
+
+func TestRequestAccessToken_ErrorCodes(t *testing.T) {
+	tests := []struct {
+		name     string
+		code     int
+		body     string
+		wantAuth bool
+	}{
+		{"invalid_client", http.StatusBadRequest, `{"error":"invalid_client","error_description":"The client credentials are invalid"}`, true},
+		{"invalid_grant", http.StatusBadRequest, `{"error":"invalid_grant"}`, true},
+		{"unauthorized", http.StatusUnauthorized, `nope`, true},
+		{"temporarily_unavailable", http.StatusBadRequest, `{"error":"temporarily_unavailable"}`, false},
+		{"server error", http.StatusInternalServerError, `{"error":"server_error"}`, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.code)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+
+			_, err := RequestAccessToken(context.Background(), "id", "secret", "ent", srv.URL)
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			wrapped := fmt.Errorf("baton-box: failed to get token: %w", err)
+			st, ok := status.FromError(wrapped)
+			if tc.wantAuth {
+				if !ok || st.Code() != codes.Unauthenticated {
+					t.Fatalf("status = %v (ok=%v), want Unauthenticated", st.Code(), ok)
+				}
+				if !strings.Contains(st.Message(), tc.body) {
+					t.Errorf("message %q lost the original body", st.Message())
+				}
+				return
+			}
+			if ok && st.Code() == codes.Unauthenticated {
+				t.Fatalf("unexpected Unauthenticated for %s: %v", tc.name, err)
+			}
+		})
 	}
 }

@@ -20,6 +20,8 @@ import (
 	"github.com/conductorone/baton-sdk/pkg/sdk"
 	"github.com/conductorone/baton-sdk/pkg/uhttp"
 	"github.com/grpc-ecosystem/go-grpc-middleware/logging/zap/ctxzap"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type Client struct {
@@ -137,6 +139,33 @@ func (t *userAgentTransport) RoundTrip(req *http.Request) (*http.Response, error
 	return t.next.RoundTrip(req)
 }
 
+// authError marks a token request rejected for bad credentials. It carries a gRPC
+// Unauthenticated status and keeps the original message, and survives outer %w wrapping.
+type authError struct {
+	msg string
+}
+
+func (e *authError) Error() string { return e.msg }
+
+func (e *authError) GRPCStatus() *status.Status {
+	return status.New(codes.Unauthenticated, e.msg)
+}
+
+// isAuthFailure reports whether a failed token response means the credentials are bad:
+// HTTP 401, or an OAuth error of invalid_client or invalid_grant.
+func isAuthFailure(statusCode int, body []byte) bool {
+	if statusCode == http.StatusUnauthorized {
+		return true
+	}
+	var oauthErr struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(body, &oauthErr); err != nil {
+		return false
+	}
+	return oauthErr.Error == "invalid_client" || oauthErr.Error == "invalid_grant"
+}
+
 // RequestAccessToken creates bearer token needed to use the Box API.
 func RequestAccessToken(ctx context.Context, clientID string, clientSecret string, enterpriseId string, baseURL string) (string, error) {
 	if baseURL == "" {
@@ -176,7 +205,11 @@ func RequestAccessToken(ctx context.Context, clientID string, clientSecret strin
 		if err != nil {
 			return "", err
 		}
-		return "", fmt.Errorf("failed to get access token: %s status: %s", string(body), resp.Status)
+		msg := fmt.Sprintf("failed to get access token: %s status: %s", string(body), resp.Status)
+		if isAuthFailure(resp.StatusCode, body) {
+			return "", &authError{msg: msg}
+		}
+		return "", errors.New(msg)
 	}
 
 	var res struct {
